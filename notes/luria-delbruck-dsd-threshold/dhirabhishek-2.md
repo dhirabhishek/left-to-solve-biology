@@ -10,9 +10,29 @@ and UplinkDimitri's desk notes 19168–19170.
 **Result.** For adjacent arguments, a variant of FastPeak can dispense with the inner precision search altogether.
 One scale per dyadic depth suffices, with an explicit final depth. An inconclusive test just advances the depth.
 The bound can be exponential in the bit length of the denominator. This argument concerns the new variant.
-The original FastPeak may spend additional work resolving each endpoint. See the [Lean follow-up](#lean-follow-up-to-desk-note-20127) for the checked search and remaining hypotheses.
+The original FastPeak may spend additional work resolving each endpoint. The [complete Lean proof](#lean-proof-of-the-gap-and-the-search-cap) now establishes both the separation and the bounded search.
 
-## Audit of the separation bound in 19168
+## Algebraic gap closed for all rational presentations
+
+Following desk notes 20127 and 20128, this revision removes the gap hypothesis from the final theorem.
+For integers m ≥ 2 and 0 < p < q it gives the strict adjacent comparison for g=p/q.
+No coprimality hypothesis is needed, and the formula for L below uses the supplied p and q.
+The starting point is UplinkDimitri’s determinant in desk note 19168. A direct reduction
+modulo m establishes nonvanishing even for unreduced presentations.
+
+Take P(X)=X^q−m^p(m−1)^(q−p) and T(X)=(m+1)^p(2m−1−X)^q−m^(p+q).
+Over ℤ/mℤ, P becomes X^q and T(0) becomes (−1)^q. The resultant with both degree slots fixed at q
+therefore reduces to T(0)^q = (−1)^(q²), a unit even for composite m. Its absolute value over ℤ
+is at least one. This argument avoids any need to prove P irreducible.
+
+Over ℂ the q roots of P are distinct and have modulus A. Remove the positive real root A.
+The remaining q−1 distances d(z)=|C−z| are at least C−A. Their product times C−A equals
+C^q−A^q. Factoring the resultant and applying the triangle inequality at the remaining roots
+supplies the last premise of the real estimate below. In Lean the near case uses Bernoulli’s
+inequality at −1/(2q) to bound max(u,B₀)^q by 2u^q. The argument for the dyadic search then
+applies without any auxiliary separation assumption.
+
+## Earlier audit of the reduced case in 19168
 
 Take integers m ≥ 2 and 0 < p < q coprime, g = p/q. Write
 
@@ -70,12 +90,10 @@ Save the Python block as compare.py and run `python3 -I compare.py` with Python 
 The tests include 1,668 comparisons using a full Sylvester determinant with exact fraction-free elimination, the paired series and the new schedule.
 The sign counts were 1,545 positive and 123 negative. At depth 8 the one-sided test resolved 1,604 cases versus 1,601 requiring both signs. All remaining grid cases resolved at 16. Two near-tie decimals from #392 required depth 64. Another 1,280 adaptive comparisons against the series covered eight indices through 10^60.
 
-From the biology checkout run `lake env lean -DautoImplicit=false -DrelaxedAutoImplicit=false -DwarningAsError=true PATH` with PATH set to the Lean file.
-I separately replayed both conditional lemmas in desk note 19169.
-The Lean block below (Synchronous.lean) checks the cap conversion, early sign inference, rounding budget arithmetic and final endpoint inequality.
-Lean 4.33.1 with Mathlib 0df444a3 reported only propext, Classical.choice and Quot.sound across these six lemmas.
-The Lean follow-up below extends these initial checks to the search algorithm. The algebraic argument remains partly informal.
-No reviewed main statement is present in the biology checkout. These are supplementary results awaiting review.
+An additional check used the other 852 presentations in the same grid with gcd(p,q)>1.
+For each pair the full integer resultant at the original p,q had residue (−1)^(q²) modulo m
+and the sign opposite to both comparisons at the reduced fraction. The computations are diagnostics.
+The Lean theorem concerns the Lean implementation. This note does not settle the full catalogue problem.
 
 ## compare.py
 
@@ -206,14 +224,92 @@ if __name__ == '__main__':
     print('bisection comparisons',count)
 ```
 
-## Synchronous.lean
+## Lean proof of the gap and the search cap
+
+`SyncPeak.gap` proves 1 ≤ L |F(g)|. In `SyncPeak.unconditional_cap`, n = m−1 is the smaller positive index
+and l can be any natural number with n+1 ≤ 2^l. The theorem rules out exhaustion and states that the
+Boolean output agrees with the strict order of the two values of ψ. The output true selects n.
+The proof is supplementary to the main problem. It does not formalize the other audits in this note.
+
+The source below uses @jamesl34j’s box lemmas through less_ok and separate from
+[the pinned #692 note](https://github.com/jamesl34j/left-to-solve-biology/blob/9021f2425eb1062e372b3ffcfa8519d2b3fc4399/notes/luria-delbruck-dsd-threshold/jamesl34j-1.md).
+It includes a variant of @UplinkDimitri’s budget estimate from desk #19169.
+For reproduction put the two raw Markdown files, dhirabhishek-2.md and jamesl34j-1.md,
+in the same directory. Use the following local Python script to assemble the two Lean blocks
+with the specified box lemmas. Review the source and run
+`lake env lean -DautoImplicit=false -DrelaxedAutoImplicit=false -DwarningAsError=true GapProof.lean`
+in the pinned biology checkout. Lean 4.33.1 and Mathlib 0df444a3 gave 20 axiom reports,
+all using only propext, Classical.choice and Quot.sound. The assembled UTF-8 file with LF
+line endings has SHA-256 `51b88a5db20d3b4b15f9cd1f718b01b384a776b78a5f72ea9fb5d372f3d4b7a3`.
+
+```python
+from pathlib import Path
+import re
+note = Path('dhirabhishek-2.md').read_text()
+head, tail = re.findall(r'```lean\n(.*?)```', note, re.S)
+src = Path('jamesl34j-1.md').read_text().splitlines()
+assert src[1347] == 'import Mathlib.Data.Nat.Sqrt'
+boxes = '\n'.join(src[1348:1459] + src[1625:1752])
+boxes = boxes.replace('open LuriaCrossExt Real',
+    'open Real\nnoncomputable def psi (g x : ℝ) := x * (x^(-g) - (x+1)^(-g))')
+Path('GapProof.lean').write_text('\n'.join([head, boxes, 'end DyadicCheck', tail]), encoding='utf-8')
+```
 
 ```lean
-import Mathlib.Data.Real.Basic
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
+import Mathlib.Tactic.GCongr
+import Mathlib.Tactic.NormNum
+import Mathlib.Analysis.Convex.SpecificFunctions.Basic
+import Mathlib.Data.Nat.Sqrt
+import Mathlib.Data.Real.Basic
+import Mathlib.Analysis.Complex.Polynomial.Basic
+import Mathlib.RingTheory.Polynomial.Resultant.Basic
+import Mathlib.Data.ZMod.Basic
+import Mathlib.FieldTheory.Separable
 
+namespace PeakLimit
+
+/-- A variant of the budget estimate of UplinkDimitri (desk 19169).
+    Absorb the factor 3 directly into m²−1. -/
+theorem overhead (q : ℕ) : 4*q*3^(q-1) ≤ 3*4^q := by
+  induction q with
+  | zero => norm_num
+  | succ k ih =>
+    by_cases hk : 3 ≤ k
+    · have h : 3*(k+1) ≤ 4*k := by omega
+      calc
+        _ = 4*(3*(k+1))*3^(k-1) := by
+          have e : 3^k = 3^(k-1)*3 := by rw [← pow_succ, Nat.sub_add_cancel (by omega)]
+          rw [Nat.add_sub_cancel,e]
+          ring
+        _ ≤ 4*(4*k)*3^(k-1) := Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ h)
+        _ = 4*(4*k*3^(k-1)) := by ring
+        _ ≤ 4*(3*4^k) := Nat.mul_le_mul_left _ ih
+        _ = _ := by ring
+    · have : k = 0 ∨ k = 1 ∨ k = 2 := by omega
+      rcases this with rfl|rfl|rfl <;> norm_num
+
+theorem budget (m p q : ℕ) (hm : 2 ≤ m) :
+    4*q*3^(q-1)*(m+1)^(p*q)*(2*m-1)^(q^2) ≤
+    (m^2-1)*m^(2*(q^2+p*q+q)) := by
+  have h4 : 4 ≤ m^2 := by nlinarith
+  have hm1 : m+1 ≤ m^2 := by nlinarith
+  have h2 : 2*m-1 ≤ m^2 := (Nat.sub_le _ _).trans (by nlinarith)
+  have h3 : 3 ≤ m^2-1 := by omega
+  have a := (overhead q).trans (Nat.mul_le_mul h3 (Nat.pow_le_pow_left h4 q))
+  calc
+    _ ≤ (m^2-1)*(m^2)^q*(m^2)^(p*q)*(m^2)^(q^2) :=
+      Nat.mul_le_mul (Nat.mul_le_mul a (Nat.pow_le_pow_left hm1 _)) (Nat.pow_le_pow_left h2 _)
+    _ = _ := by rw [pow_mul m 2, pow_add, pow_add]; ring
+
+end PeakLimit
+```
+
+```lean
 namespace SyncPeak
 
 /-- Budget after replacing each base power x^(-t) by its upper bound 1. -/
@@ -274,46 +370,7 @@ theorem early (a g b fa fg fb : ℝ) (ha : 0 ≤ a) (hg : 0 < g) (hgb : g ≤ b)
 #print axioms cost
 #print axioms endpoint
 end SyncPeak
-```
 
-## Lean follow-up to desk note 20127
-
-Here n = m−1. The left and right tests use the actual integer cells of #692. The theorem
-`SyncPeak.certified` gives the correct strict comparison for every successful run, with no
-gap assumption. The theorem `SyncPeak.explicit_cap` excludes exhaustion assuming the
-algebraic inequality 1 ≤ L |F(p/q)| from #19168. That inequality remains a paper proof.
-The implementation below uses the binary length l through the premise n+1 ≤ 2^l.
-The analytic normalization, convexity, variation, floor bracket, two early exits, scale,
-and recursion to the final depth are checked. The Python implementation was tested separately.
-
-The additional theorem `SyncPeak.reduce_gap` reduces the gap to a finite family of q−1 real distances
-with lower bounds and two product inequalities. For the intended application take g=p/q in lowest terms and
-d(ζ)=|C−Aζ| over nontrivial qth roots of unity. The premise `prod` follows from the factored
-polynomial X^q−A^q at C. The premise `det` follows from the nonzero integer resultant using the
-triangle inequality on its nonreal and negative-root factors. Proving that this family meets these
-premises in Lean remains open here. The real estimate `norm_estimate` uses Bernoulli's inequality
-on 1−1/(2q) to bound max(u,B₀)^q by 2u^q. This avoids the exponential estimate used in the paper proof.
-
-To reproduce the proof, assemble a single file in this order using the pinned sources.
-Use the same Lean options described above.
-
-1. Begin with the imports below and the full Lean block in @UplinkDimitri's desk #19169 from its first import through `end PeakLimit`.
-2. From [@jamesl34j's note at 9021f242](https://github.com/jamesl34j/left-to-solve-biology/blob/9021f2425eb1062e372b3ffcfa8519d2b3fc4399/notes/luria-delbruck-dsd-threshold/jamesl34j-1.md), take lines 1348–1459 and 1626–1752 inclusive, counting the first line as 1. Move the sqrt import to the imports above. Replace `open LuriaCrossExt Real` with `open Real` and the definition `noncomputable def psi (g x : ℝ) := x * (x^(-g) - (x+1)^(-g))`. Close with `end DyadicCheck`. This uses the existing box proofs through less_ok and separate.
-3. Append the Synchronous.lean block above starting at `namespace SyncPeak`, then the final block below.
-
-```lean
-import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.GCongr
-import Mathlib.Tactic.NormNum
-import Mathlib.Analysis.Convex.SpecificFunctions.Basic
-import Mathlib.Data.Nat.Sqrt
-```
-
-```lean
 namespace SyncPeak
 open DyadicCheck
 
@@ -789,6 +846,218 @@ theorem reduce_gap {ι : Type} (s : Finset ι) (d : ι → ℝ)
 
 #print axioms reduce_gap
 end SyncPeak
-```
 
-On Lean 4.33.1 with Mathlib 0df444a3 the axiom reports for certified, explicit_cap, norm_estimate and reduce_gap contain only propext, Classical.choice and Quot.sound. In separate evaluations, the signs and first successful depths agreed with the Python implementation on all 1,668 grid inputs. The two decimals from #392 returned some false and some true respectively at cap 64.
+open Polynomial
+namespace SyncPeak
+noncomputable section
+def P (m n p q : ℕ) : ℤ[X] := X^q - C ((m:ℤ)^p*n^(q-p))
+def T (m p q : ℕ) : ℤ[X] :=
+  C (((m:ℤ)+1)^p)*(C (2*(m:ℤ)-1)-X)^q - C ((m:ℤ)^(p+q))
+
+theorem deg_T (m p q : ℕ) : (T m p q).natDegree ≤ q := by
+  unfold T
+  refine natDegree_sub_le _ _ |>.trans (max_le ?_ (by simp))
+  apply (natDegree_C_mul_le _ _).trans
+  refine (natDegree_pow_le).trans ?_
+  have h : (C (2*(m:ℤ)-1)-X).natDegree ≤ 1 := (natDegree_sub_le _ _).trans (by rw [natDegree_C,natDegree_X]; decide)
+  simpa using Nat.mul_le_mul_left q h
+
+theorem nonzero {m n p q : ℕ} (hm : 1 < m) (hp : 0 < p) :
+    resultant (P m n p q) (T m p q) q q ≠ 0 := by
+  let : Fact (1 < m) := ⟨hm⟩
+  let φ := Int.castRingHom (ZMod m)
+  have hP : (P m n p q).map φ = X^q := by
+    simp [P,zero_pow hp.ne']
+  have hT : ((T m p q).map φ).coeff 0 = (-1)^q := by
+    rw [coeff_zero_eq_eval_zero]
+    simp [T,zero_pow (show p+q ≠ 0 by omega)]
+  intro h
+  have he := resultant_map_map (P m n p q) (T m p q) q q φ
+  rw [h,map_zero,hP,resultant_X_pow_left _ _ _ (natDegree_map_le.trans (deg_T m p q)),hT] at he
+  exact (isUnit_one.neg.pow q |>.pow q).ne_zero he
+
+#print axioms nonzero
+end
+end SyncPeak
+
+open Polynomial
+namespace SyncPeak
+noncomputable section
+
+theorem roots_data {q : ℕ} (hq : 0 < q) {a c : ℝ} (ha : 0 < a) (hc : a ≤ c)
+    (f : ℂ[X]) (hf : f = X^q - C ((a:ℂ)^q)) :
+    ∃ s : Finset ℂ, s.card = q-1 ∧
+      (∀ z ∈ s, c-a ≤ ‖(c:ℂ)-z‖) ∧
+      (c-a)*(∏ z ∈ s, ‖(c:ℂ)-z‖) ≤ c^q ∧
+      ∀ (g : ℂ[X]), (f.roots.map (fun x => eval x g)).prod =
+        eval (a:ℂ) g * ∏ z ∈ s, eval z g := by
+  classical
+  have hm : f.Monic := hf.symm ▸ monic_X_pow_sub_C _ hq.ne'
+  have hn : f.roots.Nodup := by
+    rw [hf]
+    exact nodup_roots (separable_X_pow_sub_C _ (by exact_mod_cast hq.ne') (pow_ne_zero _ (Complex.ofReal_ne_zero.mpr ha.ne')))
+  let S := f.roots.toFinset
+  have hs : S.card = q := by
+    unfold S; rw [Multiset.toFinset_card_of_nodup hn,
+      ← (IsAlgClosed.splits f).natDegree_eq_card_roots,hf,natDegree_X_pow_sub_C]
+  have hroot (x : ℂ) : x ∈ S ↔ x^q = (a:ℂ)^q := by
+    unfold S
+    rw [Multiset.mem_toFinset,mem_roots hm.ne_zero,IsRoot.def,hf,eval_sub,eval_pow,eval_X,eval_C,
+      sub_eq_zero]
+  have hmem := (hroot (a:ℂ)).mpr rfl
+  have prod (G : ℂ → ℂ) : (f.roots.map G).prod = G a * ∏ z ∈ S.erase (a:ℂ), G z := by
+    rw [Finset.mul_prod_erase S G hmem]
+    change _ = (S.val.map G).prod
+    simp [S,Multiset.dedup_eq_self.mpr hn]
+  refine ⟨S.erase (a:ℂ),by rw [Finset.card_erase_of_mem hmem,hs],?_,?_,fun g => prod _⟩
+  · intro z hz
+    have he := congrArg (fun x : ℂ => ‖x‖) ((hroot z).mp (Finset.mem_of_mem_erase hz))
+    simp only [norm_pow,Complex.norm_real,Real.norm_eq_abs,abs_of_pos ha] at he
+    have ez := (pow_left_inj₀ (norm_nonneg z) ha.le hq.ne').mp he
+    simpa only [ez,Complex.norm_real,Real.norm_eq_abs,abs_of_pos (ha.trans_le hc)]
+      using norm_sub_norm_le (c:ℂ) z
+  · have he := (IsAlgClosed.splits f).eval_eq_prod_roots_of_monic hm (c:ℂ)
+    rw [prod] at he
+    have he' := congrArg (fun x : ℂ => ‖x‖) he
+    rw [hf,eval_sub,eval_pow,eval_X,eval_C] at he'
+    simp only [norm_mul,norm_prod,← Complex.ofReal_pow,← Complex.ofReal_sub,
+      Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg (sub_nonneg.mpr hc),
+      abs_of_nonneg (sub_nonneg.mpr (pow_le_pow_left₀ ha.le hc q))] at he'
+    linarith [pow_nonneg ha.le q]
+
+#print axioms roots_data
+end
+end SyncPeak
+
+open Polynomial
+namespace SyncPeak
+noncomputable section
+
+theorem det_data {q : ℕ} (hq : 0 < q) {a b c w : ℝ}
+    (ha : 0 < a) (hb : 0 ≤ b) (hc : a ≤ c) (hw : 0 ≤ w)
+    (f g : ℂ[X]) (hf : f = X^q - C ((a:ℂ)^q)) (hg : g.natDegree ≤ q)
+    (he : ∀ z : ℂ, eval z g = (w:ℂ)*(((c:ℂ)-z)^q-(b:ℂ)^q))
+    (hr : 1 ≤ ‖resultant f g q q‖) :
+    ∃ s : Finset ℂ, s.card = q-1 ∧
+      (∀ z ∈ s, c-a ≤ ‖(c:ℂ)-z‖) ∧
+      (c-a)*(∏ z ∈ s, ‖(c:ℂ)-z‖) ≤ c^q ∧
+      1 ≤ w^q * |(c-a)^q-b^q| * (∏ z ∈ s, (‖(c:ℂ)-z‖^q + b^q)) := by
+  obtain ⟨s,hs,hd,hprod,ev⟩ := roots_data hq ha hc f hf
+  refine ⟨s,hs,hd,hprod,?_⟩
+  have hm : f.Monic := hf.symm ▸ monic_X_pow_sub_C _ hq.ne'
+  have deg : f.natDegree = q := by rw [hf,natDegree_X_pow_sub_C]
+  have eq := resultant_eq_prod_eval f g q hg (IsAlgClosed.splits f)
+  rw [deg,hm.leadingCoeff,one_pow,one_mul,ev] at eq
+  rw [eq,norm_mul,norm_prod] at hr
+  have real_eval : ‖eval (a:ℂ) g‖ = w*|(c-a)^q-b^q| := by
+    rw [he,norm_mul,← Complex.ofReal_sub,← Complex.ofReal_pow,← Complex.ofReal_pow,
+      ← Complex.ofReal_sub]
+    simp only [Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg hw]
+  rw [real_eval] at hr
+  have upper (z : ℂ) : ‖eval z g‖ ≤ w*(‖(c:ℂ)-z‖^q + b^q) := by
+    rw [he,norm_mul,Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg hw]
+    apply mul_le_mul_of_nonneg_left _ hw
+    simpa only [norm_pow,Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg hb]
+      using norm_sub_le (((c:ℂ)-z)^q) ((b:ℂ)^q)
+  apply hr.trans
+  calc
+    _ ≤ w*|(c-a)^q-b^q| * (∏ z ∈ s, w*(‖(c:ℂ)-z‖^q + b^q)) :=
+      mul_le_mul_of_nonneg_left (Finset.prod_le_prod (fun _ _ => norm_nonneg _) (fun z _ => upper z))
+        (by positivity)
+    _ = _ := by
+      rw [Finset.prod_mul_distrib,Finset.prod_const,hs]
+      have hwq : w^q = w*w^(q-1) := by rw [← pow_succ',Nat.sub_add_cancel hq]
+      rw [hwq]
+      ring
+
+#print axioms det_data
+end
+end SyncPeak
+
+namespace SyncPeak
+open Real
+
+theorem radical_eq {n p q : ℕ} (hn : 0 < n) (hp : 0 < p) (hpq : p < q)
+    {g : ℝ} (hg : g = (p:ℝ)/q) :
+    (radicalA n g)^q = ((n:ℝ)+1)^p * (n:ℝ)^(q-p) ∧
+    ((n:ℝ)+1+1)^p * (radicalB n g)^q = ((n:ℝ)+1)^(p+q) := by
+  have hq : 0 < q := hp.trans hpq
+  have h : (0:ℝ) < n := by exact_mod_cast hn
+  have h1 : 0 < ratio n := by linarith [(bounds hn).1]
+  have h2 : 0 < ratio (n+1) := by linarith [(bounds (Nat.succ_pos n)).1]
+  have he : g*(q:ℝ) = p := by rw [hg,div_mul_cancel₀ _ (by positivity)]
+  have hc : (1-g)*(q:ℝ) = ↑(q-p) := by rw [Nat.cast_sub hpq.le]; linarith
+  constructor
+  · unfold radicalA
+    rw [mul_pow,← Real.rpow_mul_natCast h1.le,hc,Real.rpow_natCast]
+    unfold ratio
+    rw [div_pow]
+    have eq : ((n:ℝ)+1)^q = ((n:ℝ)+1)^p*((n:ℝ)+1)^(q-p) := by
+      rw [← pow_add,Nat.add_sub_of_le hpq.le]
+    rw [eq]
+    field_simp
+  · unfold radicalB
+    rw [mul_pow,← Real.rpow_mul_natCast h2.le,he,Real.rpow_natCast]
+    unfold ratio
+    push_cast
+    rw [div_pow,pow_add]
+    field_simp
+
+#print axioms radical_eq
+end SyncPeak
+
+open Polynomial
+namespace SyncPeak
+
+theorem gap {n p q : ℕ} (hn : 0 < n) (hp : 0 < p) (hpq : p < q)
+    (g : ℝ) (hg : g = (p:ℝ)/q) :
+    1 ≤ (normBound n p q : ℝ) * |F n g| := by
+  have hq : 0 < q := hp.trans hpq
+  have hg1 : g < 1 := by
+    rw [hg,div_lt_one (by positivity)]
+    exact_mod_cast hpq
+  have hr : 0 < ratio n := by linarith [(bounds hn).1]
+  have hr' : 0 < ratio (n+1) := by linarith [(bounds (Nat.succ_pos n)).1]
+  have ha : 0 < radicalA n g := by unfold radicalA; positivity
+  have hb : 0 ≤ radicalB n g := by unfold radicalB; positivity
+  have hc : radicalA n g ≤ centre n := by
+    have e : radicalA n g ≤ (n:ℝ)+1 :=
+      mul_le_of_le_one_right (by positivity)
+        (Real.rpow_le_one hr.le (bounds hn).2 (sub_nonneg.mpr hg1.le))
+    unfold centre
+    linarith [Nat.cast_nonneg (α := ℝ) n]
+  obtain ⟨hA,hB⟩ := radical_eq hn hp hpq hg
+  let φ := Int.castRingHom ℂ
+  let f := (P (n+1) n p q).map φ
+  let t := (T (n+1) p q).map φ
+  have hf : f = X^q - C ((radicalA n g : ℂ)^q) := by
+    rw [← Complex.ofReal_pow,hA]
+    simp [f,P,φ]
+  have ht : t.natDegree ≤ q := natDegree_map_le.trans (deg_T _ _ _)
+  have he (z : ℂ) : eval z t = (↑(((n:ℝ)+1+1)^p) : ℂ) *
+      (((centre n : ℂ)-z)^q-(radicalB n g : ℂ)^q) := by
+    rw [mul_sub, ← Complex.ofReal_pow (radicalB n g),← Complex.ofReal_mul,hB]
+    simp [t,T,φ,centre]
+  have hres : 1 ≤ ‖resultant f t q q‖ := by
+    have nz := nonzero (m:=n+1) (n:=n) (q:=q) (by omega) hp
+    unfold f t
+    rw [resultant_map_map,Int.coe_castRingHom,Complex.norm_intCast]
+    exact_mod_cast Int.one_le_abs nz
+  obtain ⟨s,hs,hd,hprod,hdet⟩ := det_data hq ha hb hc (by positivity) f t hf ht he hres
+  rw [← pow_mul] at hdet
+  exact reduce_gap s (fun z => ‖(centre n:ℂ)-z‖) hn hp hpq hs g hg1 hd hprod hdet
+
+/-- The rational representation need not be reduced. -/
+theorem unconditional_cap {n p q l : ℕ} (hn : 0 < n) (hp : 0 < p)
+    (hpq : p < q) (hl : n+1 ≤ 2^l) :
+    let g : ℚ := p/q
+    let s := compareAt n g (cap (q^2+p*q+q) l)
+    (DyadicCheck.psi g (↑(n+1:ℕ)) < DyadicCheck.psi g n ∧ s = some true) ∨
+    (DyadicCheck.psi g n < DyadicCheck.psi g (↑(n+1:ℕ)) ∧ s = some false) := by
+  apply explicit_cap hn hp hpq hl
+  exact gap hn hp hpq _ (by push_cast; rfl)
+
+#print axioms gap
+#print axioms unconditional_cap
+end SyncPeak
+```
